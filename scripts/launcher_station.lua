@@ -37,6 +37,7 @@ end
 ---@field computed_payload_size uint32 The capsule payload size of the cannon launcher, without override.
 ---@field effective_payload_size uint32 The capsule payload size of the cannon launcher, affected by override.
 ---@field energy_consumption number? The energy consumption of the cannon launcher
+---@field charging_speed number? The charging speed (W) last applied to the electric interface.
 ---@field network CannonNetwork The netowrk that the station belongs to
 ---@field scheduled_delivery ScheduledDelivery? The delivery being scheduled for launch.
 ---@field settings LauncherStationSettings
@@ -152,6 +153,7 @@ function LauncherStation.create(entity, from_settings)
     instance.electric_interface.destructible = false
     instance.computed_max_range = launcher_computed_values.compute_max_range(inventory_entity.name, inventory_entity.quality, force)
     instance.effective_max_range = launcher_computed_values.with_override(instance.computed_max_range, instance.settings.range_override)
+    instance:update_charging_speed()
     instance.base_entity.direction = instance.settings.direction
     instance.turret_entity.direction = instance.settings.direction
     instance.turret_entity.get_or_create_control_behavior() --[[@as LuaTurretControlBehavior]].read_ammo =
@@ -356,6 +358,9 @@ function LauncherStation.prototype:update_state()
     local max_range_changed = self.effective_max_range ~= effective_max_range
     self.effective_max_range = effective_max_range
 
+    -- update charging speed
+    self:update_charging_speed()
+
     -- update energy consumption
     local energy_consumption = launcher_computed_values.compute_energy_consumption(force, ammo_name, ammo_quality)
     local energy_consumption_changed = energy_consumption ~= self.energy_consumption
@@ -400,10 +405,31 @@ function LauncherStation.prototype:get_current_range()
     return math.min(self:get_max_range(), self:get_stored_energy() / self.energy_consumption)
 end
 
+---Apply base, quality and technology charging speed to the electric interface,
+---and show the resulting power draw in the launcher's entity tooltip.
+function LauncherStation.prototype:update_charging_speed()
+    local speed = launcher_computed_values.compute_charging_speed(
+        self.inventory_entity.name, self.inventory_entity.quality, self.inventory_entity.force --[[@as LuaForce]])
+    local interface = self.electric_interface
+    -- dynamic-priority interfaces default to tertiary_input_output; also fixes interfaces built before the prototype change
+    if interface.electric_interface_mode ~= defines.electric_interface_mode.secondary_input then
+        interface.electric_interface_mode = defines.electric_interface_mode.secondary_input
+        self.charging_speed = nil
+    end
+    if speed == self.charging_speed then return end
+    self.charging_speed = speed
+    interface.input_flow_limit = speed / 60 -- J/tick
+    self.inventory_entity.set_tooltip_field {
+        id = constants.launcher_power_tooltip_field_id,
+        name = { "description.max-energy-consumption" },
+        value = { "", format.energy(speed, "W") },
+        order = 2,
+    }
+end
+
 ---@return number #W
 function LauncherStation.prototype:get_charging_speed()
-    local quality = self.electric_interface.quality
-    return 60 * self.electric_interface.get_electric_input_flow_limit(quality) --[[@as number]]
+    return 60 * self.electric_interface.input_flow_limit
 end
 
 ---@param ignore_override boolean?

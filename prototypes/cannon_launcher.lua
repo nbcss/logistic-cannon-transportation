@@ -148,7 +148,8 @@ data:extend {
                 order = 1,
             },
             {
-                name = { "description.max-energy-consumption" },
+                -- item tooltips are static: show the base value; placed launchers show the researched value
+                name = { "logistic-cannon-transportation.launcher-base-max-consumption" },
                 value = { "", format.energy(energy_consumption, "W") },
                 quality_base_value = energy_consumption,
                 quality_multiplier = "default_multiplier",
@@ -312,7 +313,9 @@ data:extend {
         energy_source = {
             type = "electric",
             buffer_capacity = "0J",
-            usage_priority = "secondary-input",
+            -- "dynamic" is required for runtime input_flow_limit writes to take effect (charging speed research);
+            -- script sets electric_interface_mode to secondary_input to keep the original priority
+            usage_priority = "dynamic",
             input_flow_limit = energy_consumption .. "W",
             output_flow_limit = "0W",
             -- drain = "50kW",

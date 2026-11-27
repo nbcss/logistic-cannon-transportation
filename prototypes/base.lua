@@ -90,6 +90,12 @@ data.extend {
         hidden = true,
     },
     {
+        type = "ammo-category",
+        name = constants.charging_speed_bonus,
+        subgroup = "ammo-category",
+        hidden = true,
+    },
+    {
         type = "artillery-projectile",
         name = constants.entity_tracker,
         flags = { "not-on-map" },

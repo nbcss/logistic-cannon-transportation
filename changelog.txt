@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.1.1
+Date: 28. 11. 2026
+  Features:
+    - Added infinite cannon charging speed upgrade technologies.
+  Bugfixes:
+    - Fixed technology bonuses not refreshing after technology effects were reset.
+---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 13. 07. 2026
   Changes:

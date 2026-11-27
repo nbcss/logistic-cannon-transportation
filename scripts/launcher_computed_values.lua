@@ -53,6 +53,18 @@ function launcher_computed_values.compute_max_range(launcher_name, launcher_qual
     return range * quality_modifier * tech_modifier * (capsule and capsule.range_modifier or 1.0)
 end
 
+---@param launcher_name string
+---@param launcher_quality LuaQualityPrototype
+---@param force LuaForce
+---@return number #W
+function launcher_computed_values.compute_charging_speed(launcher_name, launcher_quality, force)
+    -- base value already includes the no-consumption mode multiplier
+    local base = launcher_properties[launcher_name].energy_consumption --[[@as number]]
+    local quality_modifier = launcher_quality.default_multiplier
+    local tech_modifier = 1.0 + bonus_control.get_launcher_charging_speed_bonus(force)
+    return base * quality_modifier * tech_modifier
+end
+
 ---@generic T
 ---@param computed T
 ---@param override T?

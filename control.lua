@@ -46,6 +46,7 @@ end)
 script.on_event(defines.events.on_research_finished, function(event) bonus_control.update_bonus(event.research.force) end)
 script.on_event(defines.events.on_research_reversed, function(event) bonus_control.update_bonus(event.research.force) end)
 script.on_event(defines.events.on_force_reset, function(event) bonus_control.update_bonus(event.force) end)
+script.on_event(defines.events.on_technology_effects_reset, function(event) bonus_control.update_bonus(event.force) end)
 
 local trigger_effect_functions = {
     [constants.capsule_launched_effect_id] = function(event)

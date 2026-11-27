@@ -82,6 +82,29 @@ local function launcher_energy_efficiency_effect(consumption_modifier, capacity_
     }
 end
 
+local function launcher_charging_speed_effect(modifier)
+    return {
+        {
+            type = "ammo-damage",
+            ammo_category = constants.charging_speed_bonus,
+            icons = {
+                {
+                    icon = launcher_icon,
+                    icon_size = 64,
+                },
+                {
+                    icon = "__core__/graphics/icons/technology/effect-constant/effect-constant-speed.png",
+                    icon_size = 64,
+                    scale = 0.5,
+                    floating = true
+                }
+            },
+            use_icon_overlay_constant = false,
+            modifier = modifier,
+        }
+    }
+end
+
 local function capsule_productivity_effect(modifier)
     local effects = {}
     for ammo, _ in pairs(data.raw["mod-data"][constants.data_capsule_properties].data) do
@@ -351,6 +374,109 @@ data:extend {
         order = "logistic-cannon-energy-efficiency-5",
         unit = {
             count = 2000,
+            time = 60,
+            ingredients = {
+                { "automation-science-pack", 1 },
+                { "logistic-science-pack",   1 },
+                { "chemical-science-pack",   1 },
+                { "utility-science-pack",    1 },
+                { "production-science-pack", 1 },
+                { "space-science-pack",      1 },
+            }
+        },
+    },
+    -- charging speed researches
+    {
+        type = "technology",
+        name = "cannon-launcher-charging-speed-upgrade-1",
+        icons = util.technology_icon_constant_speed(launcher_bonus_icon),
+        icon_size = 64,
+        effects = launcher_charging_speed_effect(0.15),
+        prerequisites = { "logistic-cannon", "chemical-science-pack" },
+        upgrade = true,
+        order = "logistic-cannon-charging-speed-1",
+        unit = {
+            count = 300,
+            time = 30,
+            ingredients = {
+                { "automation-science-pack", 1 },
+                { "logistic-science-pack",   1 },
+                { "chemical-science-pack",   1 },
+            }
+        },
+    },
+    {
+        type = "technology",
+        name = "cannon-launcher-charging-speed-upgrade-2",
+        icons = util.technology_icon_constant_speed(launcher_bonus_icon),
+        icon_size = 64,
+        effects = launcher_charging_speed_effect(0.2),
+        prerequisites = { "cannon-launcher-charging-speed-upgrade-1" },
+        upgrade = true,
+        order = "logistic-cannon-charging-speed-2",
+        unit = {
+            count = 400,
+            time = 30,
+            ingredients = {
+                { "automation-science-pack", 1 },
+                { "logistic-science-pack",   1 },
+                { "chemical-science-pack",   1 },
+            }
+        },
+    },
+    {
+        type = "technology",
+        name = "cannon-launcher-charging-speed-upgrade-3",
+        icons = util.technology_icon_constant_speed(launcher_bonus_icon),
+        icon_size = 64,
+        effects = launcher_charging_speed_effect(0.25),
+        prerequisites = { "cannon-launcher-charging-speed-upgrade-2", "utility-science-pack" },
+        upgrade = true,
+        order = "logistic-cannon-charging-speed-3",
+        unit = {
+            count = 500,
+            time = 30,
+            ingredients = {
+                { "automation-science-pack", 1 },
+                { "logistic-science-pack",   1 },
+                { "chemical-science-pack",   1 },
+                { "utility-science-pack",    1 },
+            }
+        },
+    },
+    {
+        type = "technology",
+        name = "cannon-launcher-charging-speed-upgrade-4",
+        icons = util.technology_icon_constant_speed(launcher_bonus_icon),
+        icon_size = 64,
+        effects = launcher_charging_speed_effect(0.4),
+        prerequisites = { "cannon-launcher-charging-speed-upgrade-3", "production-science-pack" },
+        upgrade = true,
+        order = "logistic-cannon-charging-speed-4",
+        unit = {
+            count = 750,
+            time = 30,
+            ingredients = {
+                { "automation-science-pack", 1 },
+                { "logistic-science-pack",   1 },
+                { "chemical-science-pack",   1 },
+                { "utility-science-pack",    1 },
+                { "production-science-pack", 1 },
+            }
+        },
+    },
+    {
+        type = "technology",
+        name = "cannon-launcher-charging-speed-upgrade-5",
+        icons = util.technology_icon_constant_speed(launcher_bonus_icon),
+        icon_size = 64,
+        effects = launcher_charging_speed_effect(0.5),
+        prerequisites = { "cannon-launcher-charging-speed-upgrade-4", "space-science-pack" },
+        max_level = "infinite",
+        upgrade = true,
+        order = "logistic-cannon-charging-speed-5",
+        unit = {
+            count_formula = "1.5^(L-5)*1000",
             time = 60,
             ingredients = {
                 { "automation-science-pack", 1 },

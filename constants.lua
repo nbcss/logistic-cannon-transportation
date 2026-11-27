@@ -25,6 +25,7 @@ constants.setting_launcher_base_consumption = "lct-launcher-base-consumption"
 constants.range_upgrade_bonus = "lct-launcher-range-bonus"
 constants.energy_capacity_modifier = "lct-launcher-energy-capacity-modifier"
 constants.energy_consumption_modifier = "lct-launcher-energy-consumption-modifier"
+constants.charging_speed_bonus = "lct-launcher-charging-speed-bonus"
 -- data
 constants.data_capsule_properties = "lct-capsule-properties"
 constants.data_launcher_properties = "lct-launcher-properties"
@@ -65,6 +66,7 @@ constants.gui_tag_tracked_hover_state = "lct-tracked-hover-state"
 -- other
 constants.capsule_landed_sound = "lct-capsule-landed-sound"
 constants.capsule_no_consumption_energy_modifier = 2.5
+constants.launcher_power_tooltip_field_id = 1
 constants.out_of_map_position = { x = 1025914, y = -895124 }
 
-return constants
+return constants
