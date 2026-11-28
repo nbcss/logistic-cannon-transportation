@@ -4,7 +4,6 @@ local CannonNetwork = require("scripts.cannon_network")
 local LauncherStation = require("scripts.launcher_station")
 local ScheduledDelivery = require("scripts.scheduled_delivery")
 local ReceiverStation = require("scripts.receiver_station")
-local inventory_tool = require("scripts.inventory_tool")
 local launcher_gui = require("scripts.gui.launcher_gui")
 local receiver_gui = require("scripts.gui.receiver_gui")
 local bonus_control = require("scripts.bonus_control")
@@ -48,24 +47,21 @@ script.on_event(defines.events.on_research_reversed, function(event) bonus_contr
 script.on_event(defines.events.on_force_reset, function(event) bonus_control.update_bonus(event.force) end)
 script.on_event(defines.events.on_technology_effects_reset, function(event) bonus_control.update_bonus(event.force) end)
 
-local trigger_effect_functions = {
-    [constants.capsule_launched_effect_id] = function(event)
-        if event.source_position and event.source_entity and event.source_entity.valid then
-            local launcher = LauncherStation.get(event.source_entity)
-            if launcher then launcher:launch() end
-        end
-    end,
-    [constants.capsule_landed_effect_id] = function(event)
-        if not event.cause_entity or not event.cause_entity.valid then return end
-        if event.cause_entity.name == constants.entity_capsule_inventory then
-            local delivery = ScheduledDelivery.get(event.cause_entity.unit_number)
-            if delivery then delivery:deliver() end
-        end
-    end,
-}
-script.on_event(defines.events.on_script_trigger_effect, function(event)
-    local func = trigger_effect_functions[event.effect_id]
-    if func then func(event) end
+-- Capsule trigger effects raise their own custom events (see prototypes/base.lua).
+---@param event EventData.on_script_trigger_effect
+script.on_event(constants.capsule_launched_effect_id, function(event)
+    if event.source_position and event.source_entity and event.source_entity.valid then
+        local launcher = LauncherStation.get(event.source_entity)
+        if launcher then launcher:launch() end
+    end
+end)
+---@param event EventData.on_script_trigger_effect
+script.on_event(constants.capsule_landed_effect_id, function(event)
+    if not event.cause_entity or not event.cause_entity.valid then return end
+    if event.cause_entity.name == constants.entity_capsule_inventory then
+        local delivery = ScheduledDelivery.get(event.cause_entity.unit_number)
+        if delivery then delivery:deliver() end
+    end
 end)
 
 script.on_event(defines.events.on_object_destroyed, function(event)
@@ -103,7 +99,7 @@ script.on_event({
 local function transfer_ammo(station, ammo_inventory, target)
     local force = station.turret_entity.force
     station.turret_entity.force = "enemy"
-    inventory_tool.dump_items(ammo_inventory, target)
+    target.transfer_from_inventory(ammo_inventory)
     station.turret_entity.force = force
 end
 script.on_event(defines.events.on_space_platform_pre_mined, function(event)
@@ -139,6 +135,109 @@ script.on_event(defines.events.on_robot_pre_mined, function(event)
             if not ammo_inventory.is_empty() then
                 local target = event.robot.get_inventory(defines.inventory.robot_cargo) --[[@as LuaInventory]]
                 transfer_ammo(station, ammo_inventory, target)
+            end
+        end
+    end
+end)
+
+-- Undo/redo: keep station settings when a removal is undone. The settings are attached as a tag to the
+-- player's "removed-entity" undo action, and written onto the restored ghost when the undo is applied
+-- (2.1 always reports undo action tags).
+local undo_settings_tag = "lct_station_settings"
+
+---@param entity LuaEntity
+---@return Tags? tags Settings in the same tag format used for blueprints/ghosts.
+local function station_settings_tags(entity)
+    local tags = {}
+    if LauncherStation.is_station_entity(entity.name) then
+        local launcher = LauncherStation.get(entity)
+        if not launcher then return nil end
+        LauncherStation.write_settings(tags, launcher.settings)
+    elseif ReceiverStation.is_station_entity(entity.name) then
+        local receiver = ReceiverStation.get(entity)
+        if not receiver then return nil end
+        ReceiverStation.write_settings(tags, receiver.settings)
+    else
+        return nil
+    end
+    return tags
+end
+
+---@class PendingUndoTag
+---@field player_index uint
+---@field name string
+---@field position MapPosition
+---@field surface_index uint
+---@field tags Tags
+
+---The undo action is recorded only after the mined/marked event, so capture the settings now
+---and attach them on the next tick (see apply_pending_undo_tags).
+---@param player LuaPlayer
+---@param entity LuaEntity
+local function tag_undo_removal(player, entity)
+    local tags = station_settings_tags(entity)
+    if not tags then return end
+    storage.pending_undo_tags = storage.pending_undo_tags or {}
+    table.insert(storage.pending_undo_tags, {
+        player_index = player.index,
+        name = entity.name,
+        position = entity.position,
+        surface_index = entity.surface_index,
+        tags = tags,
+    } --[[@as PendingUndoTag]])
+end
+
+local function apply_pending_undo_tags()
+    local pending_list = storage.pending_undo_tags
+    if not pending_list then return end
+    storage.pending_undo_tags = nil
+    for _, pending in ipairs(pending_list) do
+        local player = game.get_player(pending.player_index)
+        local stack = player and player.undo_redo_stack
+        if stack then
+            -- the removal is in one of the newest undo items
+            for item_index = 1, math.min(3, stack.get_undo_item_count()) do
+                local found = false
+                for action_index, action in pairs(stack.get_undo_item(item_index)) do
+                    local target = action.target
+                    if action.type == "removed-entity" and target and target.name == pending.name
+                        and target.position.x == pending.position.x and target.position.y == pending.position.y
+                        and (action.surface_index == nil or action.surface_index == pending.surface_index)
+                    then
+                        stack.set_undo_tag(item_index, action_index, undo_settings_tag, pending.tags)
+                        found = true
+                        break
+                    end
+                end
+                if found then break end
+            end
+        end
+    end
+end
+
+script.on_event(defines.events.on_player_mined_entity, function(event)
+    tag_undo_removal(game.players[event.player_index], event.entity)
+end)
+script.on_event(defines.events.on_marked_for_deconstruction, function(event)
+    if event.player_index then
+        tag_undo_removal(game.players[event.player_index], event.entity)
+    end
+end)
+script.on_event(defines.events.on_undo_applied, function(event)
+    for _, action in pairs(event.actions) do
+        local tags = action.tags and action.tags[undo_settings_tag] --[[@as Tags?]]
+        if action.type == "removed-entity" and tags and action.target then
+            local surface = game.surfaces[action.surface_index or game.players[event.player_index].surface_index]
+            local target = action.target
+            -- restored as a ghost: settings apply when it is built
+            local ghost = surface and surface.find_entities_filtered {
+                name = "entity-ghost", ghost_name = target.name, position = target.position, limit = 1,
+            }[1]
+            -- (if the entity itself still exists, e.g. a cancelled deconstruction, its station kept its settings)
+            if ghost then
+                local ghost_tags = ghost.tags or {}
+                for key, value in pairs(tags) do ghost_tags[key] = value end
+                ghost.tags = ghost_tags
             end
         end
     end
@@ -194,6 +293,39 @@ script.on_event(defines.events.on_entity_settings_pasted, function(event)
         end
     end
 end)
+---Blueprint pasted over an existing entity or ghost: apply the settings carried in the blueprint tags.
+script.on_event(defines.events.on_blueprint_settings_pasted, function(event)
+    local entity = event.entity
+    if not entity or not entity.valid then return end
+    if entity.name == "entity-ghost" then
+        if LauncherStation.is_station_entity(entity.ghost_name) or ReceiverStation.is_station_entity(entity.ghost_name) then
+            local launcher_settings = LauncherStation.read_settings(event.tags)
+            local receiver_settings = ReceiverStation.read_settings(event.tags)
+            if launcher_settings or receiver_settings then
+                local tags = entity.tags or {}
+                if launcher_settings then LauncherStation.write_settings(tags, launcher_settings) end
+                if receiver_settings then ReceiverStation.write_settings(tags, receiver_settings) end
+                entity.tags = tags
+            end
+        end
+        return
+    end
+    if LauncherStation.is_station_entity(entity.name) then
+        local launcher = LauncherStation.get(entity)
+        if launcher and launcher:valid() then
+            local launcher_settings = LauncherStation.read_settings(event.tags)
+            if launcher_settings then launcher:set_settings(launcher_settings) end
+            launcher:on_direction_changed()
+        end
+    elseif ReceiverStation.is_station_entity(entity.name) then
+        local receiver = ReceiverStation.get(entity)
+        local receiver_settings = ReceiverStation.read_settings(event.tags)
+        if receiver and receiver:valid() and receiver_settings then
+            receiver:set_settings(receiver_settings)
+        end
+    end
+end)
+
 script.on_event(defines.events.on_post_entity_died, function(event)
     if not event.ghost then return end
     -- Launcher
@@ -274,17 +406,14 @@ script.on_event(defines.events.script_raised_teleported, function(event)
     ReceiverStation.on_entity_teleported(event.entity)
 end)
 
----@param event EventData.CustomInputEvent
-script.on_event({ constants.rotate_input_event, constants.reverse_rotate_input_event }, function(event)
-    local player = game.players[event.player_index]
-    if (player.cursor_stack and player.cursor_stack.valid_for_read) or player.cursor_ghost then return end
-    if player.selected and LauncherStation.is_station_entity(player.selected.name) then
-        local launcher = LauncherStation.get(player.selected)
-        if launcher and launcher:valid() and launcher.network.force == player.force then
-            launcher:rotate(player, event.input_name == constants.reverse_rotate_input_event)
-        end
-    end
-end)
+-- The launcher container is natively rotatable (2.1); keep the turret/ammo proxy in sync.
+script.on_event({ defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity },
+    ---@param event EventData.on_player_rotated_entity|EventData.on_player_flipped_entity
+    function(event)
+        if not LauncherStation.is_station_entity(event.entity.name) then return end
+        local launcher = LauncherStation.get(event.entity)
+        if launcher then launcher:on_direction_changed() end
+    end)
 
 script.on_event(defines.events.on_forces_merging, function(event)
     bonus_control.on_forces_merging(event)
@@ -321,6 +450,7 @@ local function update_player_selected_diode_status(player)
     end
 end
 script.on_event(defines.events.on_tick, function(event)
+    apply_pending_undo_tags()
     -- update network schedules
     for network in CannonNetwork.all() do
         network:update(event.tick)
@@ -357,6 +487,9 @@ end)
 script.on_event(defines.events.on_selected_entity_changed, function(event)
     visualization_control.on_selected_entity_changed(event)
     update_player_selected_diode_status(game.players[event.player_index])
+end)
+script.on_event(defines.events.on_player_changed_surface, function(event)
+    visualization_control.on_cursor_stack_changed(event)
 end)
 script.on_event(defines.events.on_player_left_game, function(event)
     visualization_control.on_player_left_game(event)
@@ -443,6 +576,7 @@ script.on_event({
     defines.events.on_gui_value_changed,
     defines.events.on_gui_text_changed,
     defines.events.on_gui_selection_state_changed,
+    defines.events.on_gui_inventory_action,
 }, delegate_gui_event_handler)
 
 script.on_event({

@@ -57,6 +57,33 @@ function signal_condition.evaluate(condition, get_signal)
     return compare_functions[condition.comparator](first_value, second_value)
 end
 
+---@class ModCircuitConditionCache
+---@field condition ModCircuitCondition The condition table the result was computed for.
+---@field tick uint The tick the result was computed at.
+---@field result boolean
+
+---Evaluate a station's condition, re-reading signals only when needed: the cached result is reused while
+---the condition table is unchanged (edits always assign a new table) and neither wire reports changed
+---signals since the last evaluation (LuaEntity.get_signals_changed, 2.1). Spurious change reports only
+---cost a re-evaluation.
+---@param station {circuit_condition_cache: ModCircuitConditionCache?}
+---@param entity LuaEntity Entity whose circuit connectors are read.
+---@param condition ModCircuitCondition
+---@param evaluate fun(): boolean Evaluates the condition from current signals.
+---@return boolean
+function signal_condition.evaluate_cached(station, entity, condition, evaluate)
+    local cache = station.circuit_condition_cache
+    if cache and cache.condition == condition
+        and not entity.get_signals_changed(defines.wire_connector_id.circuit_red, cache.tick)
+        and not entity.get_signals_changed(defines.wire_connector_id.circuit_green, cache.tick)
+    then
+        return cache.result
+    end
+    local result = evaluate()
+    station.circuit_condition_cache = { condition = condition, tick = game.tick, result = result }
+    return result
+end
+
 ---@param parent LuaGuiElement
 function signal_condition.create_gui(parent)
     local element = parent.add {

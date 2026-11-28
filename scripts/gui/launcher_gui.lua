@@ -1,19 +1,30 @@
 local constants         = require("constants")
 local format            = require("scripts.format")
-local inventory_slot    = require("scripts.gui.inventory_slot")
 local signal_condition  = require("scripts.gui.signal_condition")
 local LauncherStation   = require("scripts.launcher_station")
 local shared_gui        = require("scripts.gui.shared_gui")
 local launcher_gui      = {}
 
-local ammo_slot_options = {
-    empty_sprite = "utility/empty_ammo_slot",
-    empty_tooltip = { "", { "gui.ammo" } },
-} --[[@as GuiInventorySlot.Options]]
+---@type EmptySlotInfo
+local ammo_empty_slot_info = {
+    sprite = "utility/empty_ammo_slot",
+    caption = { "gui.ammo" },
+    text = { "" },
+}
 for ammo, _ in pairs(prototypes.mod_data[constants.data_capsule_properties].data) do
-    table.insert(ammo_slot_options.empty_tooltip --[[@as table]], "\n[item=" .. ammo .. "] ")
-    table.insert(ammo_slot_options.empty_tooltip --[[@as table]], prototypes.item[ammo].localised_name)
+    local text = ammo_empty_slot_info.text --[[@as table]]
+    if #text > 1 then table.insert(text, "\n") end
+    table.insert(text, "[item=" .. ammo .. "] ")
+    table.insert(text, prototypes.item[ammo].localised_name)
 end
+
+---Transfer actions the engine does not handle by itself for custom inventory widgets.
+local forwarded_inventory_actions = {
+    [defines.inventory_actions.stack_transfer] = true,
+    [defines.inventory_actions.stack_split] = true,
+    [defines.inventory_actions.inventory_transfer] = true,
+    [defines.inventory_actions.inventory_split] = true,
+}
 
 ---@param player LuaPlayer
 ---@param gui_name string
@@ -88,11 +99,21 @@ function launcher_gui.get_or_create(player, gui_name)
         direction = "horizontal",
         style = "lct_player_input",
     }
-    inventory_slot.create { parent = frame.station.ammo_and_energy, name = "ammo_slot" }.tags = {
-        [constants.gui_tag_event_handlers] = {
-            on_gui_click = "launcher_gui.on_click_ammo_slot",
+    -- native inventory widget (2.1): click/split handled by the engine, shift/ctrl transfers forwarded
+    local ammo_slot = frame.station.ammo_and_energy.add {
+        type = "inventory",
+        name = "ammo_slot",
+        handle_cursor_transfer = true,
+        handle_cursor_split = true,
+        empty_slot_info = ammo_empty_slot_info,
+        tags = {
+            [constants.gui_tag_event_handlers] = {
+                on_gui_inventory_action = "launcher_gui.on_ammo_slot_action",
+            },
         },
     }
+    -- the widget stretches by default and fills spare width with placeholder slot backgrounds
+    ammo_slot.style.horizontally_stretchable = false
     frame.station.ammo_and_energy.add {
         type = "progressbar",
         name = "energy",
@@ -473,11 +494,11 @@ function launcher_gui.refresh(player, launcher)
     local station_frame = frame.station
     station_frame.header.display_name.caption = launcher.settings.name or
         { "logistic-cannon-transportation.launcher-default-name" }
-    inventory_slot.refresh {
-        element = station_frame.ammo_and_energy.ammo_slot,
-        target = launcher:get_ammo_inventory()[1],
-        options = ammo_slot_options,
-    }
+    local ammo_slot = station_frame.ammo_and_energy.ammo_slot
+    local current = ammo_slot.inventory
+    if not (current and current.valid and current.entity_owner == launcher.turret_entity) then
+        ammo_slot.inventory = launcher:get_ammo_inventory()
+    end
     local energy = format.energy(launcher:get_stored_energy())
     local capacity = format.energy(launcher:get_energy_capacity())
     local energy_ratio = launcher:get_stored_energy() > 0 and
@@ -628,16 +649,16 @@ function launcher_gui.on_edit_display_name(player, event)
 end
 
 ---@param player LuaPlayer
----@param event EventData.on_gui_click
-function launcher_gui.on_click_ammo_slot(player, event)
-    local launcher = LauncherStation.get(player.opened --[[@as LuaEntity]])
-    if not launcher or not launcher:valid() then return end
-    inventory_slot.click {
-        element = event.element,
-        target = launcher:get_ammo_inventory()[1],
-        options = ammo_slot_options,
-        player = player,
-        button = event.button,
+---@param event EventData.on_gui_inventory_action
+function launcher_gui.on_ammo_slot_action(player, event)
+    if not forwarded_inventory_actions[event.action] then return end
+    local inventory = event.element.inventory
+    if not inventory or not inventory.valid then return end
+    player.stack_transfers {
+        source_inventory = inventory,
+        index = event.slot,
+        target = player,
+        transfer_type = event.action,
     }
 end
 

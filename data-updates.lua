@@ -14,5 +14,3 @@ if settings.startup[constants.setting_se_allow_in_space].value == true then
     data.raw["container"][constants.entity_receiver_inventory]["se_allow_in_space"] = true
     data.raw["container"][constants.entity_receiver_small_inventory]["se_allow_in_space"] = true
 end
-
-data.raw["mod-data"]["lct-capsule-properties"].data["lct-capsule-basic"].range_modifier = 5.0

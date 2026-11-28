@@ -201,20 +201,27 @@ function ReceiverStation.prototype:update_diode_status()
     end
     self.inventory_entity.custom_status = {
         diode = diode,
-        label = { "", { status },
-            "\n", { "logistic-cannon-transportation.connected-launchers-info", connected },
-        }
+        label = { "", { status } }
+    }
+    self.inventory_entity.set_tooltip_field {
+        id = constants.connections_tooltip_field_id,
+        name = { "logistic-cannon-transportation.tooltip-connected-launchers" },
+        value = { "", tostring(connected) },
+        order = 5,
     }
 end
 
 ---@return boolean
 function ReceiverStation.prototype:is_disabled()
     if self.inventory_entity.to_be_deconstructed() then return true end
-    if not self.settings.circuit_enable_condition.enabled then return false end
+    local condition = self.settings.circuit_enable_condition
+    if not condition.enabled then return false end
 
-    return not signal_condition.evaluate(self.settings.circuit_enable_condition, function(signal)
-        return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red,
-            defines.wire_connector_id.circuit_green)
+    return not signal_condition.evaluate_cached(self, self.inventory_entity, condition, function()
+        return signal_condition.evaluate(condition, function(signal)
+            return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red,
+                defines.wire_connector_id.circuit_green)
+        end)
     end)
 end
 

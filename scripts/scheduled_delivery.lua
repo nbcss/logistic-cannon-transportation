@@ -1,6 +1,5 @@
 local constants = require("constants")
 local ReceiverStation = require("scripts.receiver_station")
-local inventory_tool = require("scripts.inventory_tool")
 
 local ScheduledDelivery = {}
 
@@ -187,7 +186,7 @@ function ScheduledDelivery.prototype:deliver()
         }
         if receiver and receiver:valid() then
             local receiver_inventory = receiver:get_inventory()
-            inventory_tool.dump_items(capsule_inventory, receiver_inventory)
+            receiver_inventory.transfer_from_inventory(capsule_inventory)
         end
     end
     if not capsule_inventory.is_empty() then
@@ -200,9 +199,7 @@ function ScheduledDelivery.prototype:deliver()
         for _, item in ipairs(items) do
             item.order_deconstruction(force)
         end
-        for _, player in ipairs(force.players) do
-            player.add_custom_alert(self.capsule_entity, alert_icon, alert_message, true)
-        end
+        force.add_custom_alert(self.capsule_entity, alert_icon, alert_message, true)
     end
     self:destroy()
 end

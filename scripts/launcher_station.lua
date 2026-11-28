@@ -9,7 +9,6 @@ local lct_util         = require("scripts.lct_util")
 local settings_cache   = require("scripts.settings_cache")
 local CannonNetwork ---@module "scripts.cannon_network"
 local ScheduledDelivery ---@module "scripts.scheduled_delivery"
-local inventory_tool = require("scripts.inventory_tool")
 local launcher_computed_values = require("scripts.launcher_computed_values")
 
 local LauncherStation = {}
@@ -22,7 +21,6 @@ end
 ---@class LauncherStation
 ---@field inventory_entity LuaEntity The inventory container.
 ---@field turret_entity LuaEntity The cannon launcher turret.
----@field base_entity LuaEntity The base of the launcher.
 ---@field electric_interface LuaEntity The power interface.
 ---@field proxy_entity LuaEntity? The proxy container for gui.
 ---@field target_entity LuaEntity? The target entity for shoot.
@@ -38,6 +36,8 @@ end
 ---@field effective_payload_size uint32 The capsule payload size of the cannon launcher, affected by override.
 ---@field energy_consumption number? The energy consumption of the cannon launcher
 ---@field charging_speed number? The charging speed (W) last applied to the electric interface.
+---@field circuit_condition_cache ModCircuitConditionCache? Last enable-condition result, see signal_condition.evaluate_cached.
+---@field direction defines.direction? The container direction the turret/ammo proxy were last synced to.
 ---@field network CannonNetwork The netowrk that the station belongs to
 ---@field scheduled_delivery ScheduledDelivery? The delivery being scheduled for launch.
 ---@field settings LauncherStationSettings
@@ -50,7 +50,7 @@ LauncherStation.prototype.__index = LauncherStation.prototype
 ---@field range_override uint? Override launcher range.
 ---@field payload_size_override uint? Override payload size (stack).
 ---@field network_signal SignalID? Signal for network.
----@field direction defines.direction Direction of the launcher.
+---@field direction defines.direction? Legacy (pre-native-rotation) direction; only read from old tags, never written.
 ---@field enable_ammo_proxy boolean
 ---@field load_capsule_from_inventory boolean
 ---@field circuit_read_ammo boolean
@@ -62,7 +62,6 @@ function LauncherStation.make_default_settings()
         range_override = nil,
         payload_size_override = nil,
         network_signal = nil,
-        direction = defines.direction.north,
         enable_ammo_proxy = not not settings_cache.global[constants.setting_default_launcher_side_load],
         load_capsule_from_inventory = not not settings_cache.global[constants.setting_default_launcher_auto_load],
         circuit_read_ammo = true,
@@ -80,9 +79,28 @@ local clone_blacklist = {
 }
 for _, properties in pairs(launcher_properties) do
     clone_blacklist[properties.turret_name] = true
-    clone_blacklist[properties.base_name] = true
     clone_blacklist[properties.electric_interface_name] = true
     clone_blacklist[properties.gui_proxy_name] = true
+end
+
+---Migrate stations created before native rotation: move the direction from the
+---settings (and the removed base entity) onto the container itself. Idempotent.
+function LauncherStation.migrate_native_direction()
+    for _, launcher in pairs(storage.launcher_stations or {}) do
+        ---@diagnostic disable-next-line: inject-field
+        launcher.base_entity = nil
+        if launcher.inventory_entity.valid then
+            local legacy_direction = launcher.settings.direction
+            if legacy_direction ~= nil then
+                launcher.inventory_entity.direction = legacy_direction
+                launcher.settings.direction = nil
+            end
+            if launcher.direction == nil then
+                launcher.direction = launcher.inventory_entity.direction
+                launcher:update_ammo_proxy()
+            end
+        end
+    end
 end
 
 function LauncherStation.on_init()
@@ -112,12 +130,6 @@ function LauncherStation.create(entity, from_settings)
         quality = entity.quality,
     } or error()
 
-    local base_entity = surface.create_entity {
-        name = properties.base_name,
-        position = position,
-        force = force,
-    } or error()
-
     local electric_interface = surface.create_entity {
         name = properties.electric_interface_name,
         position = position,
@@ -126,11 +138,17 @@ function LauncherStation.create(entity, from_settings)
     } or error()
 
     local launcher_settings = from_settings or LauncherStation.make_default_settings()
+    -- tags from blueprints/ghosts made before native rotation carry the direction in the settings
+    if launcher_settings.direction ~= nil then
+        if inventory_entity.direction == defines.direction.north then
+            inventory_entity.direction = launcher_settings.direction
+        end
+        launcher_settings.direction = nil
+    end
 
     local instance = setmetatable({
         inventory_entity = inventory_entity,
         turret_entity = turret_entity,
-        base_entity = base_entity,
         electric_interface = electric_interface,
         station_id = inventory_entity.unit_number,
         turret_id = turret_entity.unit_number,
@@ -143,19 +161,18 @@ function LauncherStation.create(entity, from_settings)
         network = CannonNetwork.get_or_create(force, surface, launcher_settings.network_signal),
         scheduled_delivery = nil,
         settings = launcher_settings,
+        direction = inventory_entity.direction,
     } --[[@as LauncherStation]], LauncherStation.prototype)
 
     script.register_on_object_destroyed(instance.inventory_entity)
     script.register_on_object_destroyed(instance.turret_entity)
 
     instance.turret_entity.destructible = false
-    instance.base_entity.destructible = false
     instance.electric_interface.destructible = false
     instance.computed_max_range = launcher_computed_values.compute_max_range(inventory_entity.name, inventory_entity.quality, force)
     instance.effective_max_range = launcher_computed_values.with_override(instance.computed_max_range, instance.settings.range_override)
     instance:update_charging_speed()
-    instance.base_entity.direction = instance.settings.direction
-    instance.turret_entity.direction = instance.settings.direction
+    instance.turret_entity.direction = inventory_entity.direction
     instance.turret_entity.get_or_create_control_behavior() --[[@as LuaTurretControlBehavior]].read_ammo =
         instance.settings.circuit_read_ammo
     instance.turret_entity.get_wire_connector(defines.wire_connector_id.circuit_red, true)
@@ -250,7 +267,6 @@ function LauncherStation.on_entity_teleported(entity)
     if not launcher or not launcher:valid() then return end
     local position = entity.position
     launcher.turret_entity.teleport(position)
-    launcher.base_entity.teleport(position)
     launcher.electric_interface.teleport(position)
     if launcher.proxy_entity and launcher.proxy_entity.valid then
         launcher.proxy_entity.teleport(position)
@@ -282,9 +298,6 @@ function LauncherStation.on_object_destroyed(unit_number)
     end
     if instance.turret_entity.valid then
         instance.turret_entity.destroy()
-    end
-    if instance.base_entity.valid then
-        instance.base_entity.destroy()
     end
     if instance.electric_interface.valid then
         instance.electric_interface.destroy()
@@ -333,7 +346,7 @@ function LauncherStation.prototype:update_state()
 
     -- auto reload ammo for active launcher only
     if self.settings.load_capsule_from_inventory and not ammo_slot.valid_for_read and not disabled then
-        inventory_tool.transfer_to_slot(self:get_inventory(), ammo_slot)
+        self:get_ammo_inventory().transfer_from_inventory(self:get_inventory())
     end
 
     -- cancel ongoing delivery if ammo changed/disabled
@@ -361,6 +374,9 @@ function LauncherStation.prototype:update_state()
     -- update charging speed
     self:update_charging_speed()
 
+    -- catch rotations that raised no event (e.g. other mods rotating by script)
+    self:on_direction_changed()
+
     -- update energy consumption
     local energy_consumption = launcher_computed_values.compute_energy_consumption(force, ammo_name, ammo_quality)
     local energy_consumption_changed = energy_consumption ~= self.energy_consumption
@@ -386,7 +402,7 @@ end
 ---@param launcher_settings LauncherStationSettings
 function LauncherStation.prototype:set_settings(launcher_settings)
     self.settings = util.table.deepcopy(launcher_settings)
-    self.settings.direction = self.base_entity.direction -- Don't use direction settings
+    self.settings.direction = nil -- direction belongs to the entity, not the settings
     self.turret_entity.get_or_create_control_behavior() --[[@as LuaTurretControlBehavior]].read_ammo =
         self.settings.circuit_read_ammo
     self:update_ammo_proxy()
@@ -485,14 +501,13 @@ function LauncherStation.prototype:consume_energy(energy)
     self.electric_interface.energy = math.max(0, self.electric_interface.energy - cost)
 end
 
----@param player LuaPlayer
----@param reverse boolean
-function LauncherStation.prototype:rotate(player, reverse)
-    if self.base_entity.rotate { by_player = player, reverse = reverse } then
-        self.settings.direction = self.base_entity.direction
-        self:update_ammo_proxy()
-        visualization_control.on_launcher_update(self)
-    end
+---Sync dependent entities after the container was rotated/flipped (by player, blueprint paste, undo or script).
+function LauncherStation.prototype:on_direction_changed()
+    if not self:valid() then return end
+    if self.direction == self.inventory_entity.direction then return end
+    self.direction = self.inventory_entity.direction
+    self:update_ammo_proxy()
+    visualization_control.on_launcher_update(self)
 end
 
 function LauncherStation.prototype:update_ammo_proxy()
@@ -508,7 +523,7 @@ function LauncherStation.prototype:update_ammo_proxy()
     self.inventory_entity.teleport(constants.out_of_map_position, nil, false)
     self.inventory_entity.teleport(last_pos, nil, false)
     -- update ammo proxy position
-    local position = launcher_computed_values.compute_ammo_proxy_position(self.inventory_entity, self.base_entity.direction)
+    local position = launcher_computed_values.compute_ammo_proxy_position(self.inventory_entity, self.inventory_entity.direction)
     if self.ammo_proxy_entity and self.ammo_proxy_entity.valid then
         self.ammo_proxy_entity.teleport(position)
     else
@@ -564,11 +579,25 @@ function LauncherStation.prototype:update_diode_status()
     end
     self.inventory_entity.custom_status = {
         diode = diode,
-        label = { "", { status },
-            "\n", { "logistic-cannon-transportation.energy-info", formatted_energy, formatted_capacity },
-            "\n", { "logistic-cannon-transportation.range-info",     range },
-            "\n", { "logistic-cannon-transportation.connected-receivers-info", connected },
-        }
+        label = { "", { status } }
+    }
+    self.inventory_entity.set_tooltip_field {
+        id = constants.energy_tooltip_field_id,
+        name = { "logistic-cannon-transportation.tooltip-energy" },
+        value = { "", formatted_energy, "/", formatted_capacity },
+        order = 3,
+    }
+    self.inventory_entity.set_tooltip_field {
+        id = constants.range_tooltip_field_id,
+        name = { "logistic-cannon-transportation.tooltip-range" },
+        value = { "", range },
+        order = 4,
+    }
+    self.inventory_entity.set_tooltip_field {
+        id = constants.connections_tooltip_field_id,
+        name = { "logistic-cannon-transportation.tooltip-connected-receivers" },
+        value = { "", tostring(connected) },
+        order = 5,
     }
 end
 
@@ -632,16 +661,16 @@ function LauncherStation.prototype:launch()
         if self:get_stored_energy() >= energy_cost then
             local capsule = delivery:get_inventory()
             local inventory = self:get_inventory()
-            local amount = inventory_tool.transfer_items(inventory, capsule,
-                { name = delivery.item, quality = delivery.quality },
-                delivery.amount)
+            -- the capsule inventory is sized to exactly the payload, which caps the amount moved
+            local amount = capsule.transfer_from_inventory(inventory,
+                { name = delivery.item, quality = delivery.quality })
             if amount > 0 then
                 self:consume_energy(energy_cost)
                 self.network:update_launcher_storage(self)
                 delivery.amount = amount
                 -- auto reload from inventory
                 if ammo_slot.count <= 1 and self.settings.load_capsule_from_inventory then
-                    inventory_tool.transfer_to_slot(inventory, ammo_slot)
+                    self:get_ammo_inventory().transfer_from_inventory(inventory)
                 end
                 if settings_cache.startup[constants.setting_capsule_consumption_mode] ~= "no-consumption" then
                     ammo_slot.drain_ammo(1)
@@ -703,7 +732,7 @@ end
 ---@return boolean
 function LauncherStation.prototype:valid()
     return self.inventory_entity.valid and self.turret_entity.valid and
-        self.electric_interface.valid and self.base_entity.valid
+        self.electric_interface.valid
 end
 
 ---@return MapPosition
@@ -714,26 +743,28 @@ end
 ---@return boolean
 function LauncherStation.prototype:is_disabled()
     if self.inventory_entity.to_be_deconstructed() then return true end
-    if not self.settings.circuit_enable_condition.enabled then return false end
+    local condition = self.settings.circuit_enable_condition
+    if not condition.enabled then return false end
 
-    local red_connected = self:is_circuit_connected(false, defines.wire_connector_id.circuit_red)
-    local green_connected = self:is_circuit_connected(false, defines.wire_connector_id.circuit_green)
-
-    return not signal_condition.evaluate(self.settings.circuit_enable_condition, function(signal)
-        if red_connected then
-            if green_connected then
-                return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red,
-                    defines.wire_connector_id.circuit_green)
+    return not signal_condition.evaluate_cached(self, self.inventory_entity, condition, function()
+        local red_connected = self:is_circuit_connected(false, defines.wire_connector_id.circuit_red)
+        local green_connected = self:is_circuit_connected(false, defines.wire_connector_id.circuit_green)
+        return signal_condition.evaluate(condition, function(signal)
+            if red_connected then
+                if green_connected then
+                    return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red,
+                        defines.wire_connector_id.circuit_green)
+                else
+                    return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red)
+                end
             else
-                return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_red)
+                if green_connected then
+                    return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_green)
+                else
+                    return 0
+                end
             end
-        else
-            if green_connected then
-                return self.inventory_entity.get_signal(signal, defines.wire_connector_id.circuit_green)
-            else
-                return 0
-            end
-        end
+        end)
     end)
 end
 

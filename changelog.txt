@@ -3,8 +3,13 @@ Version: 1.1.1
 Date: 28. 11. 2026
   Features:
     - Added infinite cannon charging speed upgrade technologies.
+    - Cannon launchers can be rotated while placing, and rotate/flip with blueprints.
+    - Holding a cannon launcher shows its range now.
+    - Pasting a blueprint over existing launchers, receivers or their ghosts now applies the blueprint's settings.
   Bugfixes:
+    - Undoing the removal of a launcher or receiver now restores its settings.
     - Fixed technology bonuses not refreshing after technology effects were reset.
+    - Fixed basic cannon capsules having an unintended 500% range modifier.
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 13. 07. 2026

@@ -43,6 +43,7 @@ local function ammo_type()
                 target_effects = {
                     type = "script",
                     effect_id = constants.capsule_launched_effect_id,
+                    custom_event = constants.capsule_launched_effect_id,
                 }
             }
         },

@@ -12,18 +12,6 @@ data.extend {
         size = 14
     },
     {
-        type = "custom-input",
-        name = constants.rotate_input_event,
-        key_sequence = "",
-        linked_game_control = "rotate",
-    },
-    {
-        type = "custom-input",
-        name = constants.reverse_rotate_input_event,
-        key_sequence = "",
-        linked_game_control = "reverse-rotate",
-    },
-    {
         type = "sound",
         name = constants.capsule_landed_sound,
         category = "environment",
@@ -34,6 +22,10 @@ data.extend {
             remove = false,
         }
     },
+    -- dedicated events for the capsule trigger effects (2.1 ScriptTriggerEffectItem::custom_event),
+    -- so this mod is not woken up for every other mod's on_script_trigger_effect
+    { type = "custom-event", name = constants.capsule_launched_effect_id },
+    { type = "custom-event", name = constants.capsule_landed_effect_id },
     {
         type = "ammo-category",
         name = constants.ammo_category,
@@ -118,7 +110,8 @@ data.extend {
                 type = "instant",
                 target_effects = {
                     type = "script",
-                    effect_id = constants.capsule_landed_effect_id
+                    effect_id = constants.capsule_landed_effect_id,
+                    custom_event = constants.capsule_landed_effect_id,
                 }
             }
         },
@@ -153,7 +146,6 @@ data.extend {
         ---@field range number
         ---@field energy_consumption number
         ---@field turret_name string
-        ---@field base_name string
         ---@field electric_interface_name string
         ---@field gui_proxy_name string
         data = {},

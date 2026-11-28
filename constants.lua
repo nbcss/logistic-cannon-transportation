@@ -5,8 +5,6 @@ constants.ammo_category = "lct-capsule"
 constants.highlight_box = "lct-highlight-box"
 constants.negative_font = "lct-negative-effect"
 constants.item_subgroup = "lct-cannon-transport"
-constants.rotate_input_event = "lct-rotate-entity-action"
-constants.reverse_rotate_input_event = "lct-reverse-rotate-entity-action"
 constants.capsule_launched_effect_id = "lct-capsule-launched"
 constants.capsule_landed_effect_id = "lct-capsule-landed"
 constants.capsule_projectile_format = "%s-projectile-%s"
@@ -43,7 +41,6 @@ constants.item_capsules = {
 constants.item_launcher = "lct-launcher"
 constants.entity_launcher_inventory = constants.item_launcher
 constants.entity_launcher_turret = "lct-launcher-turret"
-constants.entity_launcher_base = "lct-launcher-base"
 constants.entity_launcher_energy_interface = "lct-launcher-energy-interface"
 constants.entity_launcher_ammo_proxy = "lct-launcher-ammo-proxy"
 constants.entity_launcher_gui_proxy = "lct-launcher-gui-proxy"
@@ -66,7 +63,11 @@ constants.gui_tag_tracked_hover_state = "lct-tracked-hover-state"
 -- other
 constants.capsule_landed_sound = "lct-capsule-landed-sound"
 constants.capsule_no_consumption_energy_modifier = 2.5
+-- runtime tooltip field ids (LuaEntity.set_tooltip_field)
 constants.launcher_power_tooltip_field_id = 1
+constants.energy_tooltip_field_id = 2
+constants.range_tooltip_field_id = 3
+constants.connections_tooltip_field_id = 4
 constants.out_of_map_position = { x = 1025914, y = -895124 }
 
 return constants

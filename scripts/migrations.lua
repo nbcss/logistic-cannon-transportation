@@ -15,14 +15,16 @@ function migrations.on_configuration_changed(event)
     for _, force in pairs(game.forces) do
         bonus_control.update_bonus(force)
     end
+    -- idempotent: launchers built before the container became rotatable
+    LauncherStation.migrate_native_direction()
+    -- Destroy GUIs on any configuration change (not only version bumps), so they are
+    -- recreated with the current layout on the next refresh.
+    for _, player in pairs(game.players) do
+        launcher_gui.destroy(player)
+        receiver_gui.destroy(player)
+    end
     local this_mod_change = event.mod_changes[script.mod_name]
     if this_mod_change and this_mod_change.old_version then
-        -- Destroy open GUIs, so they are recreated on the next refresh.
-        for _, player in pairs(game.players) do
-            launcher_gui.destroy(player)
-            receiver_gui.destroy(player)
-        end
-
         -- Run version-specific migrations.
         for version, func in pairs(migrations.this_mod_migrations) do
             if helpers.compare_versions(this_mod_change.old_version, version) < 0 then

@@ -12,7 +12,7 @@ local inventory_size = 39
 local launcher_simulation = [[
     game.simulation.camera_zoom = 2
     game.simulation.camera_position = {0.5, 0.25}
-    game.surfaces[1].create_entity{name = "]] .. constants.entity_launcher_base .. [[",
+    game.surfaces[1].create_entity{name = "]] .. constants.entity_launcher_inventory .. [[",
         position = {0.5, 0.5}, force = "player", direction = defines.direction.east}
     game.surfaces[1].create_entity{name = "]] .. constants.entity_launcher_turret .. [[",
         position = {0.5, 0.5}, force = "player", direction = defines.direction.east}
@@ -117,11 +117,23 @@ local launcher_animation = function(frame_count, run_mode)
     return { launcher, shadow }
 end
 
+local launcher_circuit_connector = {
+    points = {
+        wire = { red = util.by_pixel(35, 13), green = util.by_pixel(30, 18) },
+        shadow = { red = util.by_pixel(55, 33), green = util.by_pixel(50, 38) },
+    },
+}
+local launcher_circuit_connectors = {
+    launcher_circuit_connector,
+    table.deepcopy(launcher_circuit_connector),
+    table.deepcopy(launcher_circuit_connector),
+    table.deepcopy(launcher_circuit_connector),
+}
+
 data.raw["mod-data"][constants.data_launcher_properties].data[constants.entity_launcher_inventory] = {
     range = range,
     energy_consumption = energy_consumption,
     turret_name = constants.entity_launcher_turret,
-    base_name = constants.entity_launcher_base,
     electric_interface_name = constants.entity_launcher_energy_interface,
     gui_proxy_name = constants.entity_launcher_gui_proxy,
 } --[[@as LauncherProperties]]
@@ -178,7 +190,7 @@ data:extend {
         type = "container",
         name = constants.entity_launcher_inventory,
         icon = icon,
-        flags = { "player-creation", "placeable-player", "not-rotatable" },
+        flags = { "player-creation", "placeable-player" },
         map_color = { 0.9, 0.1, 0.1 },
         minable = { mining_time = 0.5, result = constants.item_launcher },
         placeable_by = { item = constants.item_launcher, count = 1 },
@@ -187,14 +199,9 @@ data:extend {
         selection_priority = 50,
         max_health = health,
         circuit_wire_max_distance = 9,
-        circuit_connector = {
-            {
-                points = {
-                    wire = { red = util.by_pixel(35, 13), green = util.by_pixel(30, 18) },
-                    shadow = { red = util.by_pixel(55, 33), green = util.by_pixel(50, 38) },
-                },
-            },
-        },
+        -- natively rotatable since 2.1 (ContainerPrototype::direction_count); one connector per direction
+        direction_count = 4,
+        circuit_connector = launcher_circuit_connectors,
         corpse = "medium-remnants",
         dying_explosion = "medium-explosion",
         inventory_type = "with_filters_and_bar",
@@ -206,8 +213,7 @@ data:extend {
         mined_sound = sounds.deconstruct_large(0.8),
         open_sound = { filename = "__base__/sound/open-close/silo-open.ogg", volume = 0.7 },
         close_sound = { filename = "__base__/sound/open-close/silo-close.ogg", volume = 0.7 },
-        integration_patch_render_layer = "object-under",
-        integration_patch = base_animation,
+        picture = base_animation,
         factoriopedia_simulation = { init = launcher_simulation },
     },
     {
@@ -269,6 +275,8 @@ data:extend {
     {
         type = "proxy-container",
         name = constants.entity_launcher_ammo_proxy,
+        -- hidden helper: must not obstruct blueprint paste-over of the launcher container
+        collision_mask = { layers = {} },
         icon = icon,
         flags = { "not-on-map", "placeable-off-grid", "hide-alt-info" },
         localised_name = { "entity-name." .. constants.entity_launcher_inventory },
@@ -283,24 +291,10 @@ data:extend {
         max_health = health,
     },
     {
-        type = "simple-entity-with-owner",
-        name = constants.entity_launcher_base,
-        icon = icon,
-        flags = { "not-on-map", "placeable-off-grid" },
-        localised_name = { "entity-name." .. constants.entity_launcher_inventory },
-        localised_description = { "entity-description." .. constants.entity_launcher_inventory },
-        quality_indicator_scale = 0,
-        draw_inventory_content = false,
-        is_military_target = false,
-        selectable_in_game = false,
-        hidden = true,
-        selection_priority = 1,
-        render_layer = "object",
-        picture = base_animation,
-    },
-    {
         type = "electric-energy-interface",
         name = constants.entity_launcher_energy_interface,
+        -- hidden helper: must not obstruct blueprint paste-over of the launcher container
+        collision_mask = { layers = {} },
         icon = icon,
         flags = { "not-on-map", "placeable-off-grid", "hide-alt-info" },
         localised_name = { "entity-name." .. constants.entity_launcher_inventory },
@@ -324,6 +318,8 @@ data:extend {
     {
         type = "ammo-turret",
         name = constants.entity_launcher_turret,
+        -- hidden helper: must not obstruct blueprint paste-over of the launcher container
+        collision_mask = { layers = {} },
         icon = icon,
         -- icon_size = 64,
         flags = { "not-on-map", "placeable-off-grid", "hide-alt-info" },

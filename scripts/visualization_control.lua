@@ -1,4 +1,5 @@
 local constants = require("constants")
+local launcher_computed_values = require("scripts.launcher_computed_values")
 local CannonNetwork ---@module "scripts.cannon_network"
 local LauncherStation ---@module "scripts.launcher_station"
 local ReceiverStation ---@module "scripts.receiver_station"
@@ -149,6 +150,40 @@ local function receiver_visaulization(player, receiver, source_position)
 end
 
 ---@param player LuaPlayer
+---@return {name: string, quality: LuaQualityPrototype}?
+local function get_placing_launcher(player)
+    local name, quality
+    if player.cursor_stack and player.cursor_stack.valid_for_read then
+        local place_result = player.cursor_stack.prototype.place_result
+        name, quality = place_result and place_result.name, player.cursor_stack.quality
+    elseif player.cursor_ghost then
+        local place_result = player.cursor_ghost.name.place_result
+        name, quality = place_result and place_result.name, player.cursor_ghost.quality
+    end
+    if not name or entity_to_view_stations[name] ~= "launcher" then return nil end
+    if type(quality) == "string" then quality = prototypes.quality[quality] end
+    return { name = name, quality = quality or prototypes.quality.normal }
+end
+
+---Range circle that follows the build cursor (2.1 "build-cursor" render target/mode).
+---@param player LuaPlayer
+---@param placing {name: string, quality: LuaQualityPrototype}
+---@return LuaRenderObject
+local function build_cursor_range_visualization(player, placing)
+    local range = launcher_computed_values.compute_max_range(placing.name, placing.quality, player.force --[[@as LuaForce]])
+    return rendering.draw_circle {
+        color = range_color, -- filled, same look as a selected launcher's range
+        radius = range,
+        filled = true,
+        target = { type = "build-cursor" },
+        surface = player.surface,
+        players = { player },
+        draw_on_ground = true,
+        render_mode = "build-cursor",
+    }
+end
+
+---@param player LuaPlayer
 local function update_visualization(player, force_update)
     local mode = nil
     local target = nil
@@ -162,6 +197,11 @@ local function update_visualization(player, force_update)
     end
     if mode == "launcher" or mode == "receiver" then
         target = player.selected.unit_number
+    end
+    -- launcher (with quality) about to be placed: drawn as a range preview around the build cursor
+    local placing = get_placing_launcher(player)
+    if mode == "all" and placing then
+        target = placing.name .. "/" .. placing.quality.name .. "/" .. player.surface_index
     end
     local player_visualization = storage.player_visualization[player.index]
     local previous_mode = player_visualization and player_visualization.mode
@@ -177,6 +217,9 @@ local function update_visualization(player, force_update)
         end
     end
     local entities = {}
+    if mode == "all" and placing then
+        entities["build_cursor"] = { build_cursor_range_visualization(player, placing) }
+    end
     if mode == "all" then
         for network in CannonNetwork.all() do
             if network.force == player.force then
